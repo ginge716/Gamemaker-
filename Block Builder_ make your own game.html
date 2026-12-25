@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Block Builder: make your own game</title>
+<meta name="claude:search" content="A game maker for small 2D platform games. You paint walls, coins, spikes and monsters on a grid, then press Play and try to reach the flag. Bright toy-block look.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dfe9ff;--card:#fff;--ink:#1d2150;--go:#ffcf33;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#14173a;--card:#242861;--ink:#eef0ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#14173a;--card:#242861;--ink:#eef0ff;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Fredoka,system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{margin:0;font-size:2rem}p{margin:4px 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+button{font:600 1rem Fredoka,system-ui,sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--ink);border-radius:8px;padding:8px 12px;box-shadow:0 3px 0 var(--ink);cursor:pointer}
+button[aria-pressed=true],#play{background:var(--go);color:#1d2150}
+canvas{display:block;width:100%;border:3px solid var(--ink);border-radius:8px;touch-action:none;background:#8fd3ff}
+#pad{display:none;justify-content:space-between;user-select:none;-webkit-user-select:none;touch-action:none}
+#pad button{font-size:1.4rem;padding:14px 26px}
+textarea{width:100%;box-sizing:border-box;background:var(--card);color:var(--ink);border-radius:8px;padding:8px}
+</style></head><body><main>
+<h1>Block Builder</h1>
+<p id="msg" role="status">Pick a block, draw your level, then press Play.</p>
+<div class="row" id="tools"></div>
+<canvas id="c" width="640" height="384" aria-label="Game level grid"></canvas>
+<div class="row" id="pad"><span><button data-k="l" aria-label="Left">◀</button> <button data-k="r" aria-label="Right">▶</button></span><button data-k="u">Jump</button></div>
+<div class="row"><button id="play">Play</button><button id="clear">Clear level</button><button id="save">Get level code</button><button id="load">Load code</button></div>
+<textarea id="code" rows="3" aria-label="Level code" placeholder="Your level code appears here. Paste a friend’s code here, then press Load code."></textarea>
+</main><script>
+const W=20,H=12,S=32,$=id=>document.getElementById(id),x=$('c').getContext('2d');
+const names={'#':'Wall',P:'Player',o:'Coin','^':'Spike',M:'Monster',F:'Flag','.':'Eraser'};
+let map,tool='#',playing=false,p,coins,foes,keys={},down=false;
+const demo=()=>{const m=Array(W*H).fill('.');for(let i=0;i<W;i++)m[11*W+i]='#';
+[[2,10,'P'],[6,8,'#'],[7,8,'#'],[8,8,'#'],[7,7,'o'],[10,10,'^'],[12,8,'#'],[13,8,'#'],[13,7,'o'],[16,10,'M'],[18,10,'F']].forEach(([a,b,t])=>m[b*W+a]=t);return m};
+const valid=s=>typeof s==='string'&&s.length===W*H&&[...s].every(c=>c in names);
+try{const s=localStorage.getItem('level');map=valid(s)?[...s]:demo()}catch(e){map=demo()}
+const keep=()=>{try{localStorage.setItem('level',map.join(''))}catch(e){}};
+function tile(t,a,b){const box=(c,i,j,w,h)=>{x.fillStyle=c;x.fillRect(a+i,b+j,w,h)},dot=(c,i,j,r)=>{x.fillStyle=c;x.beginPath();x.arc(a+i,b+j,r,0,7);x.fill()};
+if(t==='#'){box('#a8572f',0,0,S,S);box('#4fae4a',0,0,S,8)}
+if(t==='P'){box('#e8433f',5,3,22,29);box('#fff',17,9,6,6);box('#1d2150',20,11,3,3)}
+if(t==='o'){dot('#b8860b',16,16,10);dot('#ffcf33',16,16,7)}
+if(t==='^'){x.fillStyle='#39406b';x.beginPath();for(let i=0;i<=4;i++)x.lineTo(a+i*8,b+(i%1?0:32)),i<4&&x.lineTo(a+i*8+4,b+12);x.fill()}
+if(t==='M'){dot('#7b3fc4',16,19,13);dot('#fff',11,16,4);dot('#fff',21,16,4);dot('#000',11,17,2);dot('#000',21,17,2)}
+if(t==='F'){box('#1d2150',6,2,4,30);box('#e8433f',10,3,18,13)}}
+function draw(){x.clearRect(0,0,640,384);map.forEach((t,i)=>{if(!playing||t==='#'||t==='^'||t==='F')tile(t,i%W*S,(i/W|0)*S)});
+if(playing){coins.forEach(c=>tile('o',c.x*S,c.y*S));foes.forEach(f=>tile('M',f.x*S,f.y*S));tile('P',p.x*S,p.y*S)}
+else{x.strokeStyle='#0002';for(let i=0;i<W;i++)for(let j=0;j<H;j++)x.strokeRect(i*S,j*S,S,S)}}
+const at=(a,b)=>a<0||a>=W?'#':b<0||b>=H?'.':map[Math.floor(b)*W+Math.floor(a)];
+const solid=(a,b)=>at(a,b)==='#';
+const near=(a,b)=>Math.abs(a.x-b.x)<.65&&Math.abs(a.y-b.y)<.65;
+const spots=t=>map.flatMap((c,i)=>c===t?[{x:i%W,y:i/W|0,d:-1}]:[]);
+function stop(text){playing=false;keys={};$('play').textContent='Play';$('pad').style.display='none';$('msg').textContent=text;draw()}
+function start(){const s=spots('P')[0];if(!s||!map.includes('F'))return $('msg').textContent='Add a Player and a Flag first.';
+p={...s,v:0,g:false};coins=spots('o');foes=spots('M');playing=true;$('play').textContent='Stop';$('pad').style.display='flex';$('msg').textContent='Reach the flag. Arrow keys or the buttons move you.';document.activeElement.blur();
+let last=performance.now();const id=p;
+(function loop(now){if(!playing||p!==id)return;step(Math.min((now-last)/1000||0,.03));last=now;if(playing){draw();requestAnimationFrame(loop)}})(last)}
+function step(t){let nx=p.x+((keys.r?1:0)-(keys.l?1:0))*5*t;
+const hitX=a=>[.05,.95].some(j=>solid(a+.15,p.y+j)||solid(a+.85,p.y+j));if(!hitX(nx))p.x=nx;
+if(keys.u&&p.g)p.v=-12;p.v=Math.min(p.v+30*t,14);let ny=p.y+p.v*t;p.g=false;
+if(solid(p.x+.16,ny+(p.v>0?1:0))||solid(p.x+.84,ny+(p.v>0?1:0))){if(p.v>0){p.y=Math.floor(ny+1)-1;p.g=true}p.v=0}else p.y=ny;
+for(const f of foes){const n=f.x+f.d*2*t,edge=f.d<0?n:n+.99;if(solid(edge,f.y+.5)||!solid(edge,f.y+1))f.d*=-1;else f.x=n}
+coins=coins.filter(c=>!near(c,p));
+const f=foes.find(f=>near(f,p));if(f){if(p.v>0&&p.y<f.y-.2){foes.splice(foes.indexOf(f),1);p.v=-8}else return stop('A monster got you. Press Play to try again.')}
+const here=at(p.x+.5,p.y+.7);if(here==='^'||p.y>H)return stop('Ouch! Press Play to try again.');
+if(here==='F')stop(coins.length?`You win! Coins left behind: ${coins.length}.`:'You win, with every coin!')}
+for(const t in names){const b=document.createElement('button');b.textContent=names[t];b.setAttribute('aria-pressed',t===tool);b.onclick=()=>{tool=t;[...$('tools').children].forEach(e=>e.setAttribute('aria-pressed',e===b))};$('tools').append(b)}
+function paint(e){if(playing||!down)return;const r=$('c').getBoundingClientRect(),a=Math.floor((e.clientX-r.left)/r.width*W),b=Math.floor((e.clientY-r.top)/r.height*H);if(a<0||b<0||a>=W||b>=H)return;
+if(tool==='P'||tool==='F')map=map.map(c=>c===tool?'.':c);map[b*W+a]=tool;keep();draw()}
+$('c').onpointerdown=e=>{down=true;paint(e)};$('c').onpointermove=paint;onpointerup=onpointercancel=()=>{down=false};
+const K={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',' ':'u',a:'l',d:'r',w:'u'};
+onkeydown=e=>{if(playing&&K[e.key]){keys[K[e.key]]=true;e.preventDefault()}};onkeyup=e=>{keys[K[e.key]]=false};
+document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{b.releasePointerCapture(e.pointerId);keys[b.dataset.k]=true};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[b.dataset.k]=false;b.oncontextmenu=e=>e.preventDefault()});
+$('play').onclick=()=>playing?stop('Back to building.'):start();
+let sure=false;$('clear').onclick=e=>{if(!sure){sure=true;e.target.textContent='Tap again to clear';setTimeout(()=>{sure=false;e.target.textContent='Clear level'},2500);return}map=Array(W*H).fill('.');keep();stop('Blank level. Start with some walls.')};
+$('save').onclick=()=>{$('code').value=map.join('');$('code').select();$('msg').textContent='Copy the code below to keep or share your level.'};
+$('load').onclick=()=>{const s=$('code').value.trim();if(!valid(s))return $('msg').textContent='That code doesn’t work. Paste the whole level code.';map=[...s];keep();stop('Level loaded.')};
+draw();
+</script></body></html>
